@@ -21,7 +21,7 @@ usage: python3 -I tools/compute_tiers.py heroes.js .cache/pro_stats.json sources
 import json, re, sys
 from collections import Counter
 
-heroes_js, stats_json, sources_json, qzadd_json, qz_tierlist_json, overrides_json = sys.argv[1:7]
+heroes_js, stats_json, sources_json, qzadd_json, qz_tierlist_json, overrides_json, lab_dir = sys.argv[1:8]
 src = open(heroes_js, encoding="utf-8").read()
 head, rest = src.split("const HEROES = [", 1)
 H = json.loads("[" + rest.rsplit("];", 1)[0] + "]")
@@ -65,6 +65,15 @@ def pro_rank(st):
 
 
 ORDER = ["SS", "S", "A", "B", "C"]
+# RoV LAB ranked stats of the current patch, and what was buffed/nerfed after the tier list came out.
+LAB = json.load(open(f"{lab_dir}/stats.json", encoding="utf-8"))["heroes"]
+LAB["flowborn"] = LAB.get("flowborn-marksman", {})
+TL_DATE = json.load(open(qz_tierlist_json, encoding="utf-8"))["date"]
+CHANGED = {}  # slug -> latest change kind since the tier list
+for c in sorted(json.load(open(f"{lab_dir}/changes.json", encoding="utf-8")), key=lambda c: c["date"]):
+    if c["date"] > TL_DATE:
+        CHANGED[c["slug"]] = c["kind"]
+LAB_RANK = {"S+": 0, "S": 1, "A": 2, "B": 3, "C": 4}
 changes = []
 for h in H:
     site = h.get("tier_site", h.get("tier"))
@@ -76,7 +85,7 @@ for h in H:
     if h["slug"] in P and (pr := pro_rank(P[h["slug"]])) is not None:
         v.append((pr, 1.5, "pro"))
     if not v:
-        h["tier"] = OVERRIDE.get(h["slug"])
+        h["tier"] = OVERRIDE.get(h["slug"]) or LAB.get(h["slug"], {}).get("tier")
         continue
     mean = sum(r * w for r, w, _ in v) / sum(w for _, w, _ in v)
     h["tier"] = next(t for t, cut in zip(ORDER, (0.85, 1.8, 2.6, 3.4, 99)) if mean < cut)
@@ -85,6 +94,12 @@ for h in H:
         h["tier"] = ORDER[3 if r == RANK["draft"] else int(r)]
     if h["tier"] == "C" and h["slug"] in QZ_ROWS:
         h["tier"] = "B"
+    lab = LAB_RANK.get(LAB.get(h["slug"], {}).get("tier"))
+    if h["slug"] not in best_lane and lab is not None:
+        h["tier"] = ORDER[lab]
+    elif h["slug"] in CHANGED and lab is not None:  # patched since the list: meet current stats halfway
+        kind, mid = CHANGED[h["slug"]], (ORDER.index(h["tier"]) + lab) / 2
+        h["tier"] = ORDER[lab if kind == "rework" else int(mid) if kind == "buff" else int(mid + 0.5)]
     h["tier"] = OVERRIDE.get(h["slug"], h["tier"])
     if h["tier"] != site:
         changes.append((h["en"], site, h["tier"], round(mean, 2)))

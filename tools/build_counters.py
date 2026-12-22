@@ -29,7 +29,7 @@ usage: python3 -I tools/build_counters.py heroes.js .cache/mentions.json .cache/
 """
 import json, os, sys
 
-heroes_js, mentions_json, tags_json, rovlane_json, garena_json, qzadd_json, cover_json, tierlist_json, out_js = sys.argv[1:10]
+heroes_js, mentions_json, tags_json, rovlane_json, garena_json, qzadd_json, cover_json, tierlist_json, lab_dir, out_js = sys.argv[1:11]
 src = open(heroes_js, encoding="utf-8").read()
 H = json.loads("[" + src.split("const HEROES = [", 1)[1].rsplit("];", 1)[0] + "]")
 BY = {h["slug"]: h for h in H}
@@ -80,7 +80,9 @@ OVERRIDE = {k: v for k, v in json.load(open(os.path.join(os.path.dirname(qzadd_j
 
 TL_LANES = {}  # lanes the QZADD Tier List rates each hero in
 for _lane, _tiers in json.load(open(tierlist_json, encoding="utf-8"))["lanes"].items():
-    for _slugs in _tiers.values():
+    for _tier, _slugs in _tiers.items():
+        if _tier == "draft":  # draft-only picks are not a lane the hero really plays
+            continue
         for _s in _slugs:
             TL_LANES.setdefault(_s, set()).add(_lane)
 
@@ -150,6 +152,17 @@ def est_score(c, x):
     return RAW[c][x] - 0.8 * MEAN[c] + TIER_BONUS.get(BY[c]["tier"], 0) - 0.08 * USED[c]
 
 
+LAB_STARS = {"best": 3, "good": 2, "situational": 1}
+LAB = {}  # (x, c) -> stars: RoV LAB says c counters x
+for _x, _row in json.load(open(f"{lab_dir}/counters.json", encoding="utf-8")).items():
+    for _c, _k in _row.items():
+        LAB[(_x.replace("flowborn-marksman", "flowborn"), _c.replace("flowborn-marksman", "flowborn"))] = LAB_STARS[_k]
+TL_DATE = json.load(open(tierlist_json, encoding="utf-8"))["date"]
+_changes = [c for c in json.load(open(f"{lab_dir}/changes.json", encoding="utf-8")) if c["date"] > TL_DATE]
+CHANGED = {c["slug"] for c in _changes}
+REWORKED = {c["slug"] for c in _changes if c["kind"] == "rework"}
+
+
 def rate(x, c):
     """-> (star, tier, ev). tier: 0 must-show (rated), 1 one-sided claim, 2 estimate."""
     ev = []
@@ -163,6 +176,16 @@ def rate(x, c):
         k = MANUAL[x][c]
         return (k, 0, ev + ["manual"]) if k else (0, 3, ev)
     q, g = QZ.get((x, c)), GA.get((x, c))
+    lab = LAB.get((x, c))
+    if x in REWORKED or c in REWORKED:  # evidence from before a rework no longer applies
+        q = g = None
+        weak = strong = text = False
+        ev = []
+    if lab:
+        ev.append(f"lab:{lab}")
+        # newest source leads for freshly patched heroes and where no top-player guide rates the pair
+        if not q or x in CHANGED or c in CHANGED:
+            return lab, 0 if lab == 3 else 1, ev
     if q: ev.append(f"q:{q[1]}:{q[0]}")
     if g: ev.append(f"g:{g[1]}:{g[0]}")
     if q:
