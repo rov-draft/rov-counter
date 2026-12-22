@@ -99,7 +99,8 @@ for h in H:
         h["tier"] = ORDER[lab]
     elif h["slug"] in CHANGED and lab is not None:  # patched since the list: meet current stats halfway
         kind, mid = CHANGED[h["slug"]], (ORDER.index(h["tier"]) + lab) / 2
-        h["tier"] = ORDER[lab if kind == "rework" else int(mid) if kind == "buff" else int(mid + 0.5)]
+        cur = ORDER.index(h["tier"])
+        h["tier"] = ORDER[lab if kind == "rework" else min(cur, int(mid)) if kind == "buff" else max(cur, int(mid + 0.5))]
     h["tier"] = OVERRIDE.get(h["slug"], h["tier"])
     if h["tier"] != site:
         changes.append((h["en"], site, h["tier"], round(mean, 2)))

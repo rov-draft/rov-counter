@@ -161,6 +161,7 @@ TL_DATE = json.load(open(tierlist_json, encoding="utf-8"))["date"]
 _changes = [c for c in json.load(open(f"{lab_dir}/changes.json", encoding="utf-8")) if c["date"] > TL_DATE]
 CHANGED = {c["slug"] for c in _changes}
 REWORKED = {c["slug"] for c in _changes if c["kind"] == "rework"}
+REWORKED.add("preyta")  # reworked 28 Sep 2026, after the lane guides were made
 
 
 def rate(x, c):
@@ -185,7 +186,9 @@ def rate(x, c):
         ev.append(f"lab:{lab}")
         # newest source leads for freshly patched heroes and where no top-player guide rates the pair
         if not q or x in CHANGED or c in CHANGED:
-            return lab, 0 if lab == 3 else 1, ev
+            if q: ev.append(f"q:{q[1]}:{q[0]}")
+            if g: ev.append(f"g:{g[1]}:{g[0]}")
+            return lab, 0 if (lab == 3 or q or g or weak or text) else 1, ev
     if q: ev.append(f"q:{q[1]}:{q[0]}")
     if g: ev.append(f"g:{g[1]}:{g[0]}")
     if q:
